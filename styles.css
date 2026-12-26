@@ -1,0 +1,184 @@
+/* ============================================================
+   Parcel Label Printer — styles.css
+   Structure:
+     1. Base & typography
+     2. Label sticker card (screen preview)
+     3. Editable note
+     4. Barcode / QR rendering
+     5. Toast animation
+     6. Print rules (2in x 3in stickers, one per page)
+   ============================================================ */
+
+/* ---------- 1. Base & typography ---------- */
+:root {
+  --label-w: 2in;
+  --label-h: 3in;
+  --bg-slate: #d8dee9;
+}
+
+body {
+  font-family: "Inter", "Noto Sans Bengali", sans-serif;
+  background-color: var(--bg-slate);
+  color: #111827;
+  margin: 0;
+  padding: 0;
+}
+
+.bn-font {
+  font-family: "Noto Sans Bengali", "Inter", sans-serif;
+}
+
+/* ---------- 2. Label sticker card (screen preview) ---------- */
+/* Screen preview dimensions scaled cleanly (1in = 132px for crisp viewing) */
+.label-sheet {
+  background: #ffffff;
+  color: #000000;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  position: relative;
+  box-shadow:
+    0 8px 24px rgba(15, 23, 42, 0.14),
+    0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+/* 2 x 3 inch label (fixed sticker size) */
+.label-sheet.size-2x3 {
+  width: 264px;
+  min-height: 396px;
+}
+
+/* ---------- 3. Editable note ---------- */
+.editable-note {
+  outline: none;
+  border-radius: 3px;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+  cursor: text;
+  min-height: 1.2em;
+  display: inline-block;
+  width: 100%;
+}
+
+.editable-note:hover {
+  background-color: #fef9c3;
+}
+
+.editable-note:focus {
+  background-color: #fef08a;
+  box-shadow: 0 0 0 1px #eab308;
+}
+
+/* ---------- 4. Barcode / QR rendering ---------- */
+.barcode-svg {
+  width: 100% !important;
+  height: auto !important;
+  max-height: 44px;
+  display: block;
+}
+
+.qr-container img,
+.qr-container canvas {
+  width: 100% !important;
+  height: auto !important;
+  display: block;
+}
+
+/* ---------- 5. Toast animation ---------- */
+@keyframes slideUpFade {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.toast-enter {
+  animation: slideUpFade 0.2s ease-out forwards;
+}
+
+/* ---------- 6. Print rules (hide UI, print queued labels 1 per page) ---------- */
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    height: auto !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  /* Reset layout wrappers so nothing pushes the label past one page */
+  main,
+  section {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    width: auto !important;
+  }
+
+  #labelsGrid {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    gap: 0 !important;
+  }
+
+  .label-wrapper {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .label-wrapper:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  /* Single label print mode */
+  body.print-single .label-wrapper:not(.printing-target) {
+    display: none !important;
+  }
+  body.print-single .label-wrapper.printing-target {
+    break-after: auto !important;
+    page-break-after: auto !important;
+  }
+
+  .label-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    width: var(--label-w) !important;
+    height: var(--label-h) !important;
+    min-height: var(--label-h) !important;
+    max-height: var(--label-h) !important;
+    padding: 0.12in !important;
+    overflow: hidden !important;
+  }
+
+  .editable-note:hover,
+  .editable-note:focus {
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+}
+
+/* Fixed @page size for the 2in x 3in sticker */
+@page {
+  size: 2in 3in;
+  margin: 0;
+}

@@ -1,0 +1,1135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shop Name — Parcel Label Printer</title>
+
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Fonts: Inter + Noto Sans Bengali for crisp Bengali & English rendering -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- JsBarcode CDN for real scannable CODE128 barcodes -->
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+
+    <!-- qrcodejs CDN for real scannable QR codes -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <!-- html2canvas + jsPDF for exporting queued labels as a PDF file -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+      /* Base typography & screenshot-matched slate background */
+      :root {
+        --label-w: 2in;
+        --label-h: 3in;
+        --bg-slate: #d8dee9;
+      }
+
+      body {
+        font-family: "Inter", "Noto Sans Bengali", sans-serif;
+        background-color: var(--bg-slate);
+        color: #111827;
+        margin: 0;
+        padding: 0;
+      }
+
+      .bn-font {
+        font-family: "Noto Sans Bengali", "Inter", sans-serif;
+      }
+
+      /* Exact physical label card styling matching the screenshot */
+      .label-sheet {
+        background: #ffffff;
+        color: #000000;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        overflow: hidden;
+        position: relative;
+        /* Screen preview dimensions scaled cleanly (1in = 128px for crisp viewing) */
+        box-shadow:
+          0 8px 24px rgba(15, 23, 42, 0.14),
+          0 1px 3px rgba(15, 23, 42, 0.08);
+      }
+
+      /* 2 x 3 inch label (fixed sticker size) */
+      .label-sheet.size-2x3 {
+        width: 264px;
+        min-height: 396px;
+      }
+
+      /* Inline editable note styling */
+      .editable-note {
+        outline: none;
+        border-radius: 3px;
+        transition:
+          background-color 0.15s ease,
+          box-shadow 0.15s ease;
+        cursor: text;
+        min-height: 1.2em;
+        display: inline-block;
+        width: 100%;
+      }
+
+      .editable-note:hover {
+        background-color: #fef9c3;
+      }
+
+      .editable-note:focus {
+        background-color: #fef08a;
+        box-shadow: 0 0 0 1px #eab308;
+      }
+
+      /* Force SVG/Canvas barcode & QR crispness */
+      .barcode-svg {
+        width: 100% !important;
+        height: auto !important;
+        max-height: 44px;
+        display: block;
+      }
+
+      .qr-container img,
+      .qr-container canvas {
+        width: 100% !important;
+        height: auto !important;
+        display: block;
+      }
+
+      /* Toast animation */
+      @keyframes slideUpFade {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+      .toast-enter {
+        animation: slideUpFade 0.2s ease-out forwards;
+      }
+
+      /* Print-specific rules: hide all UI, print only queued labels 1 per page */
+      @media print {
+        html,
+        body {
+          background: #ffffff !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          width: auto !important;
+          height: auto !important;
+        }
+
+        .no-print {
+          display: none !important;
+        }
+
+        /* Reset layout wrappers so nothing pushes the label past one page */
+        main,
+        section {
+          display: block !important;
+          padding: 0 !important;
+          margin: 0 !important;
+          max-width: none !important;
+          width: auto !important;
+        }
+
+        #labelsGrid {
+          display: block !important;
+          padding: 0 !important;
+          margin: 0 !important;
+          gap: 0 !important;
+        }
+
+        .label-wrapper {
+          display: block !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          break-after: page;
+          page-break-after: always;
+        }
+
+        .label-wrapper:last-child {
+          break-after: auto;
+          page-break-after: auto;
+        }
+
+        /* Single label print mode */
+        body.print-single .label-wrapper:not(.printing-target) {
+          display: none !important;
+        }
+        body.print-single .label-wrapper.printing-target {
+          break-after: auto !important;
+          page-break-after: auto !important;
+        }
+
+        .label-sheet {
+          box-shadow: none !important;
+          border: none !important;
+          border-radius: 0 !important;
+          margin: 0 !important;
+          width: var(--label-w) !important;
+          height: var(--label-h) !important;
+          min-height: var(--label-h) !important;
+          max-height: var(--label-h) !important;
+          padding: 0.12in !important;
+          overflow: hidden !important;
+        }
+
+        .editable-note:hover,
+        .editable-note:focus {
+          background: transparent !important;
+          box-shadow: none !important;
+        }
+      }
+    </style>
+
+    <!-- Fixed @page size for the 2in x 3in sticker -->
+    <style id="dynamicPageSize">
+      @page {
+        size: 2in 3in;
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body class="min-h-screen flex flex-col">
+    <!-- ==================== TOP TOOLBAR (MATCHES SCREENSHOT) ==================== -->
+    <header
+      class="no-print sticky top-0 z-30 bg-[#d8dee9]/95 backdrop-blur border-b border-slate-300/80 shadow-sm"
+    >
+      <div
+        class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+      >
+        <!-- Left: Brand -->
+        <div class="flex items-center gap-3">
+          <div
+            class="flex items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 py-1.5 shadow-sm"
+          >
+            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+            <span class="text-xs text-slate-400 hidden sm:inline"
+              >| Label Tool</span
+            >
+          </div>
+        </div>
+
+        <!-- Right: Action Buttons & Size Toggle (styled like the screenshot) -->
+        <div class="flex flex-wrap items-center gap-2.5">
+          <!-- Clear All Button -->
+          <button
+            type="button"
+            id="btnClearAll"
+            class="bg-white hover:bg-red-50 text-slate-700 hover:text-red-600 border border-slate-300 hover:border-red-300 font-semibold text-sm px-3.5 py-2 rounded-lg shadow-sm transition cursor-pointer"
+          >
+            Clear All
+          </button>
+
+          <!-- Print All Labels Button (Prominent blue matching screenshot) -->
+          <button
+            type="button"
+            id="btnPrintAll"
+            class="bg-[#1d4ed8] hover:bg-[#1e40af] text-white font-semibold text-sm px-5 py-2 rounded-lg shadow-md flex items-center gap-2 transition cursor-pointer"
+          >
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2M6 14h12v8H6v-8z"
+              />
+            </svg>
+            <span id="printAllLabelText">Print All Labels (0)</span>
+          </button>
+
+          <!-- Download as PDF Button -->
+          <button
+            type="button"
+            id="btnDownloadPdf"
+            class="bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-300 hover:border-emerald-300 font-semibold text-sm px-3.5 py-2 rounded-lg shadow-sm transition flex items-center gap-2 cursor-pointer"
+          >
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+              />
+            </svg>
+            <span id="downloadPdfText">Download PDF (0)</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ==================== MAIN CONTENT AREA ==================== -->
+    <main
+      class="flex-1 max-w-7xl w-full mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+    >
+      <!-- LEFT PANEL: PASTE & PARSE ORDER ENTRY -->
+      <section
+        class="no-print lg:col-span-4 bg-white rounded-xl border border-slate-300/80 shadow-md p-5 lg:sticky lg:top-20"
+      >
+        <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-200">
+          <h2 class="text-base font-bold text-slate-800">Add New Order</h2>
+        </div>
+
+        <!-- Step 1: Paste raw order message -->
+        <div class="mb-4">
+          <label
+            for="inputOrderText"
+            class="flex items-center gap-1.5 text-sm font-semibold text-slate-700 mb-1.5"
+          >
+            <svg
+              class="w-4 h-4 text-slate-500"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+              />
+            </svg>
+            Paste order text
+          </label>
+          <textarea
+            id="inputOrderText"
+            rows="5"
+            placeholder="নাম: ...
+ফোন: ...
+ঠিকানা: ...
+১,৩৩০/-"
+            class="bn-font w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white transition resize-none"
+          ></textarea>
+          <p class="text-[11px] text-slate-500 mt-1.5">
+            Paste the raw order message and we'll fill the fields below.
+          </p>
+          <button
+            type="button"
+            id="btnParseOrder"
+            class="w-full mt-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 font-semibold text-sm py-2 rounded-lg transition flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <svg
+              class="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+              />
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+              />
+            </svg>
+            Parse into form
+          </button>
+        </div>
+
+        <!-- Divider -->
+        <div class="flex items-center gap-3 my-4">
+          <div class="flex-1 border-t border-slate-200"></div>
+          <span class="text-[11px] text-slate-400 font-medium"
+            >or edit manually</span
+          >
+          <div class="flex-1 border-t border-slate-200"></div>
+        </div>
+
+        <!-- Step 2: Review / edit fields -->
+        <form id="labelForm" class="space-y-3.5" autocomplete="off">
+          <!-- Parcel ID (SF-ID) — Auto-focused for rapid entry -->
+          <div>
+            <label
+              for="inputParcelId"
+              class="flex items-center gap-1.5 text-sm font-semibold text-slate-700 mb-1.5"
+            >
+              <svg
+                class="w-4 h-4 text-slate-500"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
+                />
+              </svg>
+              Parcel ID (SF-ID) <span class="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              id="inputParcelId"
+              required
+              placeholder="e.g. 337983415"
+              class="w-full px-3 py-2 text-sm font-semibold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white focus:bg-white transition"
+            />
+          </div>
+
+          <!-- Note (Bengali & English supported) -->
+          <div>
+            <label
+              for="inputNote"
+              class="flex items-center gap-1.5 text-sm font-semibold text-slate-700 mb-1.5"
+            >
+              <svg
+                class="w-4 h-4 text-slate-500"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+                />
+              </svg>
+              Note (optional)
+            </label>
+            <textarea
+              id="inputNote"
+              rows="2"
+              placeholder="e.g. h3x, (১. উচ্চতা 5') (২. উচ্চতা 4'9)"
+              class="bn-font w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white transition resize-none"
+            ></textarea>
+          </div>
+
+          <!-- Merchant ID (saved once, reused for every parcel) -->
+          <details class="border border-slate-200 rounded-lg overflow-hidden">
+            <summary
+              class="px-3 py-2 bg-slate-50 text-xs font-semibold text-slate-600 cursor-pointer select-none"
+            >
+              Merchant ID (saved automatically)
+            </summary>
+            <div class="p-3 pt-2.5">
+              <input
+                type="text"
+                id="inputMerchantId"
+                placeholder="DM5MMHT7"
+                class="w-full px-3 py-2 text-sm font-medium border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-slate-50 focus:bg-white transition"
+              />
+              <p class="text-[11px] text-slate-400 mt-1.5">
+                Set it once — it stays saved for all future parcels.
+              </p>
+            </div>
+          </details>
+
+          <!-- Submit Button -->
+          <button
+            type="submit"
+            class="w-full bg-[#1d4ed8] hover:bg-[#1e40af] active:scale-[0.99] text-white font-bold text-sm py-2.5 px-4 rounded-lg shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <svg
+              class="w-5 h-5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"
+              />
+            </svg>
+            Add Order
+          </button>
+
+          <p class="text-[11px] text-slate-500 text-center">
+            Tip: Press
+            <kbd
+              class="px-1.5 py-0.5 bg-slate-100 border border-slate-300 rounded text-[10px] font-mono"
+              >Enter</kbd
+            >
+            in Parcel ID to add quickly. Click any
+            <span class="italic font-medium">NOTE</span> on a label to edit
+            inline.
+          </p>
+        </form>
+      </section>
+
+      <!-- RIGHT PANEL: LABEL PREVIEW QUEUE GRID -->
+      <section class="lg:col-span-8 w-full">
+        <!-- Empty State -->
+        <div
+          id="emptyState"
+          class="no-print hidden bg-white/80 border-2 border-dashed border-slate-300 rounded-xl p-10 text-center"
+        >
+          <svg
+            class="w-12 h-12 text-slate-400 mx-auto mb-3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            viewBox="0 0 24 24"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+            />
+          </svg>
+          <p class="text-slate-700 font-semibold text-sm mb-1">
+            Your print queue is empty
+          </p>
+          <p class="text-slate-500 text-xs mb-4">
+            Add Parcel IDs from the form on the left to queue labels for
+            printing.
+          </p>
+        </div>
+
+        <!-- Labels Grid Container -->
+        <div
+          id="labelsGrid"
+          class="flex flex-wrap justify-center sm:justify-start gap-6 items-start"
+        >
+          <!-- Label cards are rendered dynamically here -->
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== CUSTOM CONFIRM MODAL (NO alert/confirm) ==================== -->
+    <div
+      id="confirmModal"
+      class="no-print fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4"
+    >
+      <div
+        class="bg-white rounded-xl shadow-xl border border-slate-200 max-w-sm w-full p-5"
+      >
+        <h3
+          class="text-base font-bold text-slate-800 mb-1.5"
+          id="confirmModalTitle"
+        >
+          Clear All Labels?
+        </h3>
+        <p class="text-sm text-slate-600 mb-5" id="confirmModalMessage">
+          This will remove all queued labels from your browser storage. This
+          action cannot be undone.
+        </p>
+        <div class="flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            id="confirmCancelBtn"
+            class="px-4 py-2 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer transition"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            id="confirmOkBtn"
+            class="px-4 py-2 text-sm font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer transition"
+          >
+            Yes, Clear All
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== TOAST NOTIFICATION ==================== -->
+    <div
+      id="toastContainer"
+      class="no-print fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"
+    ></div>
+
+    <!-- ==================== APPLICATION LOGIC ==================== -->
+    <script>
+      (function () {
+        // --- Storage Keys ---
+        const STORAGE_KEYS = {
+          LABELS: "tahiya_label_queue_v1",
+          MERCHANT_ID: "tahiya_merchant_id_v1",
+        };
+
+        // --- State ---
+        let labels = [];
+
+        // --- DOM Elements ---
+        const elForm = document.getElementById("labelForm");
+        const elMerchantId = document.getElementById("inputMerchantId");
+        const elParcelId = document.getElementById("inputParcelId");
+        const elNote = document.getElementById("inputNote");
+        const elOrderText = document.getElementById("inputOrderText");
+        const elBtnParseOrder = document.getElementById("btnParseOrder");
+
+        const elLabelsGrid = document.getElementById("labelsGrid");
+        const elEmptyState = document.getElementById("emptyState");
+        const elPrintAllBtn = document.getElementById("btnPrintAll");
+        const elPrintAllText = document.getElementById("printAllLabelText");
+        const elClearAllBtn = document.getElementById("btnClearAll");
+        const elDownloadPdfBtn = document.getElementById("btnDownloadPdf");
+        const elDownloadPdfText = document.getElementById("downloadPdfText");
+
+        // Modal elements
+        const elConfirmModal = document.getElementById("confirmModal");
+        const elConfirmCancel = document.getElementById("confirmCancelBtn");
+        const elConfirmOk = document.getElementById("confirmOkBtn");
+
+        // --- Utility: Toast Notification ---
+        function showToast(message, type = "info") {
+          const container = document.getElementById("toastContainer");
+          const toast = document.createElement("div");
+          const bgClass =
+            type === "success"
+              ? "bg-emerald-600 text-white"
+              : type === "error"
+                ? "bg-red-600 text-white"
+                : "bg-slate-800 text-white";
+
+          toast.className = `toast-enter px-4 py-2.5 rounded-lg shadow-lg text-xs font-semibold ${bgClass}`;
+          toast.textContent = message;
+          container.appendChild(toast);
+
+          setTimeout(() => {
+            toast.style.opacity = "0";
+            toast.style.transition = "opacity 0.25s ease";
+            setTimeout(() => toast.remove(), 250);
+          }, 2200);
+        }
+
+        // --- Utility: Format Timestamp (DD/MM/YY hh:mmam/pm) ---
+        function getFormattedTimestamp() {
+          const now = new Date();
+          const dd = String(now.getDate()).padStart(2, "0");
+          const mm = String(now.getMonth() + 1).padStart(2, "0");
+          const yy = String(now.getFullYear()).slice(-2);
+          let hours = now.getHours();
+          const minutes = String(now.getMinutes()).padStart(2, "0");
+          const ampm = hours >= 12 ? "pm" : "am";
+          hours = hours % 12;
+          hours = hours ? hours : 12;
+          const hh = String(hours).padStart(2, "0");
+          return `${dd}/${mm}/${yy} ${hh}:${minutes}${ampm}`;
+        }
+
+        // --- Utility: Escape HTML to prevent XSS ---
+        function escapeHtml(str) {
+          if (str === undefined || str === null) return "";
+          return String(str)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
+        }
+
+        // --- Utility: Spaced Parcel ID digits (e.g. "3 3 7 9 8 3 4 1 5") ---
+        function spacedDigits(id) {
+          return String(id || "")
+            .split("")
+            .join(" ");
+        }
+
+        // --- Load State from LocalStorage ---
+        function loadState() {
+          try {
+            const savedMerchant = localStorage.getItem(
+              STORAGE_KEYS.MERCHANT_ID,
+            );
+            elMerchantId.value = savedMerchant || "DM5MMHT7";
+
+            const savedLabels = localStorage.getItem(STORAGE_KEYS.LABELS);
+            if (savedLabels) {
+              labels = JSON.parse(savedLabels);
+            }
+          } catch (err) {
+            console.error("Error loading from localStorage:", err);
+            labels = [];
+          }
+        }
+
+        function saveLabels() {
+          try {
+            localStorage.setItem(STORAGE_KEYS.LABELS, JSON.stringify(labels));
+          } catch (err) {
+            showToast("Storage full or unavailable", "error");
+          }
+        }
+
+        // --- Label card markup (shared by screen preview & PDF export) ---
+        function labelSheetHtml(lbl) {
+          const safeParcel = escapeHtml(lbl.parcelId);
+          const safeMerchant = escapeHtml(lbl.merchantId || "—");
+          const safeNote = escapeHtml(lbl.note || "");
+          const safeCod = escapeHtml((lbl.cod || "").trim() || "00");
+          const safeTime = escapeHtml(
+            lbl.printedAt || getFormattedTimestamp(),
+          );
+
+          return `
+            <!-- ACTUAL PRINTABLE LABEL CARD (2 x 3 in) -->
+            <div class="label-sheet size-2x3 p-2.5">
+              <div>
+                <!-- 1. BARCODE SECTION -->
+                <div class="py-1 flex flex-col items-center">
+                  <svg class="barcode-svg" id="barcode-${lbl.id}"></svg>
+                  <div class="text-[13px] font-extrabold tracking-[0.18em] text-black mt-1 leading-none">${spacedDigits(lbl.parcelId)}</div>
+                </div>
+
+                <div class="border-t border-neutral-300 my-1.5"></div>
+
+                <!-- 2. MIDDLE 2-COLUMN GRID: QR CODE + DETAILS -->
+                <div class="flex items-center gap-3 py-1">
+                  <!-- Left: QR Code -->
+                  <div class="qr-container w-[64px] h-[64px] flex-shrink-0 bg-white" id="qr-${lbl.id}"></div>
+
+                  <!-- Right: SF-ID + Merchant ID -->
+                  <div class="flex-1 leading-[1.3]">
+                    <div class="text-[7.5px] uppercase tracking-wider text-neutral-500 font-semibold">SF-ID</div>
+                    <div class="text-[12px] font-extrabold text-black leading-tight mt-0.5 break-all">${safeParcel}</div>
+                    <div class="text-[8px] text-neutral-600 mt-1.5">Merchant ID: <span class="font-bold text-black">${safeMerchant}</span></div>
+                  </div>
+                </div>
+
+                <div class="border-t border-neutral-300 my-1.5"></div>
+
+                <!-- 3. INLINE EDITABLE NOTE SECTION -->
+                <div class="grid grid-cols-[44px_1fr] gap-x-1.5 text-[8.5px] leading-[1.35] py-0.5 items-start">
+                  <div class="text-[7.5px] uppercase tracking-wider text-neutral-500 font-semibold pt-[1px]">Note</div>
+                  <div class="bg-neutral-50 border border-neutral-200 rounded px-1 py-0.5 min-h-[14px]">
+                    <span
+                      class="editable-note bn-font italic text-black"
+                      contenteditable="true"
+                      spellcheck="false"
+                      data-id="${lbl.id}"
+                      title="Click to edit note (auto-saves)"
+                    >${safeNote}</span>
+                  </div>
+                </div>
+
+                <!-- 4. CASH ON DELIVERY BOX -->
+                <div class="mt-2 border-[2px] border-black px-2 py-1.5 flex items-center justify-between">
+                  <span class="text-[8.5px] font-semibold tracking-wider text-black">CASH ON DELIVERY</span>
+                  <span class="bn-font text-[13px] font-extrabold text-black leading-none">৳ ${safeCod}</span>
+                </div>
+              </div>
+
+              <!-- 5. FOOTER -->
+              <div class="pt-2 mt-1 border-t border-neutral-200 flex items-center justify-between text-[7px] text-neutral-600 leading-none">
+                <span>Printed: ${safeTime}</span>
+                <span class="flex items-center gap-1 font-bold text-black">
+                  <svg class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <path d="M12 2L2 12l10 10 10-10L12 2z" fill="#111" stroke="#111"/>
+                    <path d="M12 2l5 10-5 10-5-10 5-10z" fill="#fff"/>
+                  </svg>
+                  steadfast
+                </span>
+                <span class="text-neutral-500">steadfast.com.bd</span>
+              </div>
+            </div>
+          `;
+        }
+
+        // --- Barcode / QR renderers (shared by preview & PDF export) ---
+        function drawBarcode(el, value) {
+          try {
+            if (el && window.JsBarcode) {
+              JsBarcode(el, value, {
+                format: "CODE128",
+                lineColor: "#000000",
+                width: 1.6,
+                height: 36,
+                displayValue: false,
+                margin: 0,
+              });
+            }
+          } catch (e) {
+            console.warn("Barcode error for", value, e);
+          }
+        }
+
+        function drawQr(el, value) {
+          try {
+            if (el && window.QRCode) {
+              el.innerHTML = "";
+              new QRCode(el, {
+                text: String(value),
+                width: 96,
+                height: 96,
+                colorDark: "#000000",
+                colorLight: "#ffffff",
+                correctLevel: QRCode.CorrectLevel.M,
+              });
+            }
+          } catch (e) {
+            console.warn("QR error for", value, e);
+          }
+        }
+
+        // --- Render Queue ---
+        function renderLabels() {
+          const count = labels.length;
+          elPrintAllText.textContent = `Print All Labels (${count})`;
+          elDownloadPdfText.textContent = `Download PDF (${count})`;
+          elDownloadPdfBtn.disabled = count === 0;
+          elDownloadPdfBtn.classList.toggle("opacity-50", count === 0);
+          elDownloadPdfBtn.classList.toggle("cursor-not-allowed", count === 0);
+          elPrintAllBtn.disabled = count === 0;
+          elPrintAllBtn.classList.toggle("opacity-50", count === 0);
+          elPrintAllBtn.classList.toggle("cursor-not-allowed", count === 0);
+
+          if (count === 0) {
+            elLabelsGrid.innerHTML = "";
+            elEmptyState.classList.remove("hidden");
+            return;
+          }
+          elEmptyState.classList.add("hidden");
+
+          elLabelsGrid.innerHTML = labels
+            .map(
+              (lbl, idx) => `
+              <div class="label-wrapper flex flex-col gap-2" data-id="${lbl.id}">
+                <!-- Action Bar above each card (hidden when printing) -->
+                <div class="no-print flex items-center justify-between px-1 text-xs">
+                  <span class="font-bold text-slate-600">#${idx + 1} · ${escapeHtml(lbl.parcelId)}</span>
+                  <div class="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      class="btn-print-one bg-white hover:bg-blue-50 text-blue-700 border border-slate-300 hover:border-blue-300 font-semibold px-2 py-0.5 rounded shadow-sm transition cursor-pointer"
+                      data-id="${lbl.id}"
+                      title="Print only this label"
+                    >
+                      Print
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-delete-one bg-white hover:bg-red-50 text-red-600 border border-slate-300 hover:border-red-300 font-semibold px-2 py-0.5 rounded shadow-sm transition cursor-pointer"
+                      data-id="${lbl.id}"
+                      title="Remove from queue"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+
+                ${labelSheetHtml(lbl)}
+              </div>
+            `,
+            )
+            .join("");
+
+          // Generate real barcodes and QR codes after DOM insertion
+          labels.forEach((lbl) => {
+            drawBarcode(
+              document.getElementById(`barcode-${lbl.id}`),
+              lbl.parcelId,
+            );
+            drawQr(document.getElementById(`qr-${lbl.id}`), lbl.parcelId);
+          });
+        }
+
+        // --- Order Text Parser ---
+        // Converts Bengali digits, finds the parcel ID (SF-ID), and puts the
+        // remaining lines into the note field.
+        const BN_DIGITS = {
+          "০": "0",
+          "১": "1",
+          "২": "2",
+          "৩": "3",
+          "৪": "4",
+          "৫": "5",
+          "৬": "6",
+          "৭": "7",
+          "৮": "8",
+          "৯": "9",
+        };
+
+        function normalizeDigits(str) {
+          return String(str).replace(/[০-৯]/g, (d) => BN_DIGITS[d] || d);
+        }
+
+        function parseOrderText(raw) {
+          const text = normalizeDigits(raw);
+          const lines = text
+            .split(/\n+/)
+            .map((l) => l.trim())
+            .filter(Boolean);
+
+          let parcelId = "";
+          const noteLines = [];
+
+          for (const line of lines) {
+            if (!parcelId) {
+              // Prefer an explicitly labeled ID (id:, sf-id, parcel id, cn...)
+              const labeled = line.match(
+                /(?:^|\s)(?:sf[\s-]?id|parcel(?:\s?id)?|id|consignment|cn|tracking)\s*[:#=\-]?\s*(\d{6,15})\b/i,
+              );
+              // Otherwise take the first standalone 8-12 digit number,
+              // skipping Bangladeshi phone numbers (01..., +8801..., 8801...)
+              const plain = line.match(/(?<!\d)(\d{8,12})(?!\d)/);
+              const isPhoneLike = /^(\+?8801|01)\d{8,9}$/.test(plain ? plain[1] : "");
+              if (plain && !isPhoneLike) {
+                parcelId = plain[1];
+                continue;
+              }
+            }
+            noteLines.push(line);
+          }
+
+          return { parcelId, note: noteLines.join("\n") };
+        }
+
+        elBtnParseOrder.addEventListener("click", () => {
+          const raw = elOrderText.value;
+          if (!raw.trim()) {
+            showToast("Paste an order message first", "error");
+            return;
+          }
+
+          const { parcelId, note } = parseOrderText(raw);
+          if (parcelId) {
+            elParcelId.value = parcelId;
+          }
+          if (note) {
+            elNote.value = note;
+          }
+
+          if (parcelId) {
+            showToast(`Parsed parcel ID ${parcelId}`, "success");
+            elOrderText.value = "";
+            elParcelId.focus();
+          } else {
+            showToast("No parcel ID found — fill it in manually", "error");
+            elParcelId.focus();
+          }
+        });
+
+        // --- Event: Add Label Form Submit ---
+        elForm.addEventListener("submit", function (e) {
+          e.preventDefault();
+
+          const merchantId = elMerchantId.value.trim() || "DM5MMHT7";
+          const parcelId = elParcelId.value.trim();
+
+          if (!parcelId) {
+            showToast("Parcel ID is required", "error");
+            return;
+          }
+
+          // Persist Merchant ID so it carries over to every future parcel
+          localStorage.setItem(STORAGE_KEYS.MERCHANT_ID, merchantId);
+
+          const newLabel = {
+            id:
+              "lbl_" +
+              Date.now() +
+              "_" +
+              Math.random().toString(36).slice(2, 6),
+            merchantId,
+            parcelId,
+            note: elNote.value.trim(),
+            cod: "00",
+            printedAt: getFormattedTimestamp(),
+          };
+
+          labels.push(newLabel);
+          saveLabels();
+          renderLabels();
+
+          // Clear only Parcel ID & Note for super fast bulk entry
+          elParcelId.value = "";
+          elNote.value = "";
+          elParcelId.focus();
+
+          showToast(`Added parcel ${parcelId} to queue`, "success");
+        });
+
+        // --- Event: Delegated Clicks (Delete / Print One) ---
+        elLabelsGrid.addEventListener("click", function (e) {
+          const deleteBtn = e.target.closest(".btn-delete-one");
+          if (deleteBtn) {
+            const id = deleteBtn.dataset.id;
+            labels = labels.filter((l) => l.id !== id);
+            saveLabels();
+            renderLabels();
+            showToast("Label removed from queue");
+            return;
+          }
+
+          const printOneBtn = e.target.closest(".btn-print-one");
+          if (printOneBtn) {
+            const wrapper = printOneBtn.closest(".label-wrapper");
+            if (!wrapper) return;
+
+            document.body.classList.add("print-single");
+            wrapper.classList.add("printing-target");
+
+            window.print();
+
+            // Cleanup after print dialog closes
+            setTimeout(() => {
+              document.body.classList.remove("print-single");
+              wrapper.classList.remove("printing-target");
+            }, 300);
+          }
+        });
+
+        // --- Event: Inline Editable Note Auto-Save ---
+        elLabelsGrid.addEventListener("input", function (e) {
+          const noteEl = e.target.closest(".editable-note");
+          if (!noteEl) return;
+          const id = noteEl.dataset.id;
+          const target = labels.find((l) => l.id === id);
+          if (target) {
+            target.note = noteEl.innerText;
+            saveLabels();
+          }
+        });
+
+        elLabelsGrid.addEventListener(
+          "blur",
+          function (e) {
+            const noteEl = e.target.closest(".editable-note");
+            if (!noteEl) return;
+            const id = noteEl.dataset.id;
+            const target = labels.find((l) => l.id === id);
+            if (target) {
+              target.note = noteEl.innerText.trim();
+              saveLabels();
+            }
+          },
+          true,
+        );
+
+        // --- Event: Print All Labels ---
+        elPrintAllBtn.addEventListener("click", () => {
+          if (labels.length === 0) return;
+          window.print();
+        });
+
+        // --- Event: Download Labels as PDF (one 2x3in page per label) ---
+        // Renders each label at true print scale (2in x 3in @ 96dpi =
+        // 192 x 288 CSS px, 0.12in padding) so the PDF matches page prints.
+        const PRINT_PX_W = 192; // 2in @ 96dpi
+        const PRINT_PX_H = 288; // 3in @ 96dpi
+        const PRINT_PX_PAD = 11.52; // 0.12in @ 96dpi
+
+        async function renderPrintCanvas(lbl) {
+          const holder = document.createElement("div");
+          holder.style.cssText =
+            "position:fixed;left:-10000px;top:0;background:#ffffff;";
+          document.body.appendChild(holder);
+          holder.innerHTML = labelSheetHtml(lbl);
+
+          const sheet = holder.querySelector(".label-sheet");
+          sheet.classList.remove("size-2x3", "p-2.5");
+          sheet.style.cssText = `box-sizing:border-box;width:${PRINT_PX_W}px;height:${PRINT_PX_H}px;padding:${PRINT_PX_PAD}px;overflow:hidden;position:relative;background:#ffffff;box-shadow:none;`;
+
+          drawBarcode(sheet.querySelector(".barcode-svg"), lbl.parcelId);
+          drawQr(sheet.querySelector(".qr-container"), lbl.parcelId);
+
+          try {
+            return await html2canvas(sheet, {
+              scale: 4,
+              backgroundColor: "#ffffff",
+              logging: false,
+            });
+          } finally {
+            holder.remove();
+          }
+        }
+
+        elDownloadPdfBtn.addEventListener("click", async () => {
+          if (labels.length === 0) return;
+
+          elDownloadPdfBtn.disabled = true;
+          elDownloadPdfBtn.classList.add("opacity-50", "cursor-not-allowed");
+          showToast("Generating PDF...", "info");
+
+          try {
+            const { jsPDF } = window.jspdf;
+            const pdf = new jsPDF({
+              orientation: "portrait",
+              unit: "in",
+              format: [2, 3],
+            });
+
+            for (let i = 0; i < labels.length; i++) {
+              const canvas = await renderPrintCanvas(labels[i]);
+              const img = canvas.toDataURL("image/jpeg", 0.95);
+              if (i > 0) pdf.addPage([2, 3], "portrait");
+              // Inset the sticker slightly so printer margins can't clip it
+              const inset = 0.07; // inches on every side
+              pdf.addImage(
+                img,
+                "JPEG",
+                inset,
+                inset,
+                2 - inset * 2,
+                3 - inset * 2,
+              );
+            }
+
+            pdf.save(`parcel-labels-${labels.length}.pdf`);
+            showToast("PDF downloaded", "success");
+          } catch (err) {
+            console.error("PDF generation failed:", err);
+            showToast("Could not generate PDF", "error");
+          } finally {
+            elDownloadPdfBtn.disabled = false;
+            elDownloadPdfBtn.classList.remove(
+              "opacity-50",
+              "cursor-not-allowed",
+            );
+          }
+        });
+
+        // --- Event: Clear All (Custom Modal) ---
+        elClearAllBtn.addEventListener("click", () => {
+          if (labels.length === 0) {
+            showToast("Queue is already empty");
+            return;
+          }
+          elConfirmModal.classList.remove("hidden");
+          elConfirmModal.classList.add("flex");
+        });
+
+        elConfirmCancel.addEventListener("click", () => {
+          elConfirmModal.classList.add("hidden");
+          elConfirmModal.classList.remove("flex");
+        });
+
+        elConfirmOk.addEventListener("click", () => {
+          labels = [];
+          saveLabels();
+          renderLabels();
+          elConfirmModal.classList.add("hidden");
+          elConfirmModal.classList.remove("flex");
+          showToast("All labels cleared");
+        });
+
+        // --- Initialize App ---
+        loadState();
+        renderLabels();
+        elParcelId.focus();
+      })();
+    </script>
+  </body>
+</html>
